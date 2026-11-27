@@ -70,6 +70,8 @@ If the deploy stops with `Copy failed (exit code 255)`, run `ssh root@<GX-IP>` a
 
 After deploying you can turn *SSH on LAN* off and set *Access level* back to *User*: the page keeps working.
 Turn SSH on again only to update the page.
+If changing *Access level* asks for a password, the default one is `ZZZ` (three capital Latin Z; this is not the root password).
+Turning *SSH on LAN* off is what matters; *Access level* only shows or hides menu items on the GX itself.
 
 #### Deploy
 
@@ -175,6 +177,8 @@ This is not a Victron Energy product and is not affiliated with Victron Energy.
 
 Після деплою *SSH on LAN* можна вимкнути, а *Access level* повернути на *User*: сторінка працюватиме далі.
 Вмикайте SSH знову лише для оновлення сторінки.
+Якщо під час зміни *Access level* GX питає пароль, стандартний — `ZZZ` (три великі латинські Z; це не пароль root).
+Головне — вимкнути *SSH on LAN*; *Access level* лише показує чи ховає пункти меню на самому GX.
 
 #### Деплой
 

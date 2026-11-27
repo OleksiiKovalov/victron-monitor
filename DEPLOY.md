@@ -71,6 +71,7 @@ The output should end with `Done: http://<IP>/monitor/`.
       Both times you should see "✓ GX applied". Compare the value with the Remote Console.
 - [ ] Reboot the GX (Settings → General → Reboot): the page should open again.
 - [ ] Turn off *SSH on LAN* and set *Access level* back to *User*. This does not affect the page.
+      If *Access level* asks for a password, the default one is `ZZZ` (three capital Latin Z, not the root password).
 
 ### Rollback plan
 
@@ -199,6 +200,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy-to-gx.ps1 -Gx <IP-GX>
       Обидва рази має з'явитися «✓ GX застосував». Звірте значення з Remote Console.
 - [ ] Перезавантажте GX (Settings → General → Reboot): сторінка має відкритися знову.
 - [ ] Вимкніть *SSH on LAN* і поверніть *Access level* на *User*. На роботу сторінки це не впливає.
+      Якщо *Access level* питає пароль, стандартний — `ZZZ` (три великі латинські Z, не пароль root).
 
 ### План відкату
 
