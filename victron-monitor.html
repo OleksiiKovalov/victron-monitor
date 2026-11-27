@@ -716,6 +716,7 @@ function start(keepHist) {
   try {
     m = mq = new MiniMqtt(url, { clientId: 'webmon-' + Math.random().toString(16).slice(2, 10), username: cfg.user, password: sessionPw });
   } catch (e) { setConn('bad', () => t('badUrl', { u: url })); return; }
+  let refused = false;
   m.onstate = (s, code) => {
     if (m !== mq) return;
     if (s === 'connected') {
@@ -723,7 +724,10 @@ function start(keepHist) {
       if (cfg.portal) usePortal(cfg.portal.trim());
       else { setConn('wait', () => t('findPortal')); m.subscribe(['N/+/system/0/Serial']); }
     } else if (s === 'refused') {
+      refused = true;
       setConn('bad', () => t('refused', { c: code }) + (code === 4 || code === 5 ? t('needPw') : ''));
+    } else if (s === 'closed' && refused) {
+      retryTimer = setTimeout(() => start(true), 5000);   // keep the "refused" message (it says why), retry quietly
     } else if (s === 'closed') {
       const more = idx + 1 < urls.length;
       setConn('bad', () => t('noConn', { u: url }) + (more ? t('tryOther')
@@ -879,7 +883,8 @@ function vebusInst() {
 function chargeLimit(load, full) {
   const vi = vebusInst(), bi = batInsts()[0], c = [];
   const add = (v, why, dyn) => { v = num(v); if (v != null && v >= 0 && !(full && dyn && v < 0.5)) c.push({ a: v, why }); };
-  add(S['settings/0/Settings/SystemSetup/MaxChargeCurrent'], t('whyDvcc'));           // −1 = off
+  const dvcc = S['system/0/Control/Dvcc'];                                             // with DVCC off its limit does not apply
+  if (dvcc !== false && dvcc !== 0) add(S['settings/0/Settings/SystemSetup/MaxChargeCurrent'], t('whyDvcc'));   // −1 = off
   if (bi != null) add(S[`battery/${bi}/Info/MaxChargeCurrent`], t('whyBms'), true);
   if (vi != null) {
     add(S[`vebus/${vi}/Dc/0/MaxChargeCurrent`], t('whyCharger'));
@@ -1001,12 +1006,16 @@ function tick() {
     const fcW = emaL == null ? null : Math.max(0, emaL) / 0.92 + 20;
     // the same rates the card shows, in %/h: actual while it is happening, otherwise the forecast
     // a full battery blocks charging only until its SoC drops: for the simulation the BMS "full" zero is ignored
-    let simA = fcA;
-    if (soc >= 99.5 && fcA < 0.5) { const F = chargeLimit(load, true); simA = F ? F.a : 1500 / NOM_V; }
+    let simA = fcA, simWhy = why;
+    if (soc >= 99.5 && fcA < 0.5) { const F = chargeLimit(load, true); simA = F ? F.a : 1500 / NOM_V; simWhy = F ? F.why : t('whyNone'); }
     SV.chg = (mode === 'chg' && soc < 99.5 ? emaI : simA < 0.5 ? 0 : simA) / capAh * 100;
     SV.dis = mode === 'dis' ? -emaI / capAh * 100 : fcW != null ? fcW / NOM_V / capAh * 100 : null;
     // --- charge ---
-    if (soc >= 99.5) { chg = t('full'); chgSub = mode === 'chg' ? t('topping') : t('charged'); }
+    // full: in brackets the power and %/h the charge will start at once the SoC drops (from the same limits as the forecast)
+    if (soc >= 99.5) {
+      chg = t('full'); chgSub = mode === 'chg' ? t('topping') : t('charged');
+      if (simA >= 0.5) { chgRate = fmtW(simA * NOM_V) + ' · ' + pctH(simA, capAh); if (!cfg.wall) chgSub += ' · ' + simWhy; }
+    }
     else if (mode === 'chg') {
       const h = capAh * (100 - soc) / 100 / emaI;
       chg = fmtDur(h); chgRate = (emaP != null ? fmtW(emaP) + ' · ' : '') + pctH(emaI, capAh);
@@ -1344,6 +1353,7 @@ function ctlStatus(text, cls) {
 function writeGx(path, v, label, ask = true) {
   if (!portalId || (!cfg.demo && !mq)) { ctlStatus(t('noGx'), 'bad'); return; }
   if (!Number.isFinite(v)) { ctlStatus(t('enterNum'), 'bad'); return; }
+  if (/\/(null|undefined)\//.test(path)) { ctlStatus(t('noGx'), 'bad'); return; }   // VE.Bus device not seen yet
   if (ask && !confirm(t('confirmWrite', { l: label }))) return;
   const before = num(S[path]);
   if (cfg.demo) setTimeout(() => { S[path] = v; }, 800);
@@ -1362,13 +1372,14 @@ function ctlTick() {
   $('cInWarn').textContent = adj === 0 ? t('inFixed') : '';
   $('cChgWarn').textContent = dvcc === false || dvcc === 0 ? t('dvccOff') : '';
   // quick buttons in the charge card: highlight the current value, lock while a write is pending
+  // and until the GX has reported the current value (nothing to compare with, nowhere to write)
   document.querySelectorAll('[data-q]').forEach(b => {
     b.classList.toggle('on', inA != null && Math.abs(inA - +b.dataset.q) < 0.05);
-    b.disabled = !!pend || adj === 0;
+    b.disabled = !!pend || adj === 0 || inA == null;
   });
   document.querySelectorAll('[data-qc]').forEach(b => {
     b.classList.toggle('on', chg != null && Math.abs(chg - +b.dataset.qc) < 0.05);
-    b.disabled = !!pend || dvcc === false || dvcc === 0;
+    b.disabled = !!pend || dvcc === false || dvcc === 0 || chg == null;
     b.title = dvcc === false || dvcc === 0 ? t('dvccOff') : '';
   });
   if (qClearAt && Date.now() > qClearAt) { $('qStatus').textContent = ''; qClearAt = 0; }
@@ -1386,11 +1397,11 @@ $('btnCtl').onclick = () => {
   if (!pend) ctlStatus(''); ctlTick(); $('ctl').showModal();
 };
 // input quick buttons: write right away, without asking (safe values, easy to undo)
-// charge current quick buttons (DVCC limit): also without asking
+// charge current quick buttons (DVCC limit): also without asking, except 0 A (that stops charging altogether)
 document.querySelectorAll('[data-qc]').forEach(b => b.onclick = () => {
   const v = +b.dataset.qc;
   if (Math.abs((num(S[P_CHG]) ?? -99) - v) < 0.05) return;
-  writeGx(P_CHG, v, t('lblChg', { a: fA(v), w: fmtW(v * NOM_V) }), false); ctlTick();
+  writeGx(P_CHG, v, v === 0 ? t('lblChgZero') : t('lblChg', { a: fA(v), w: fmtW(v * NOM_V) }), v === 0); ctlTick();
 });
 document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
   const v = +b.dataset.q;

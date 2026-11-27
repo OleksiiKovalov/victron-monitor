@@ -49,7 +49,29 @@ A file opened from a messenger can't reach your local network. Put the page on t
 it will open at `http://<GX-IP>/monitor/` on any device in the network and connect by itself.
 The page survives firmware updates.
 
-Once, on the GX: *Settings → General → Access level → Superuser*, set the root password, and turn on *SSH on LAN*.
+#### Enable SSH on the GX (once)
+
+The page is copied to the GX over SSH, which is off by default. On the GX (its screen or VRM → Remote Console):
+
+1. *Settings → General → Access level → Superuser*.
+   If *Superuser* is not in the list, select *Access level* and hold the "right" button for about 5 s
+   (in the Remote Console in a browser: the → key on the keyboard).
+   Newer firmware may name the menu a little differently (for example *Settings → General → Access & Security*); the items are the same.
+2. On the same page: *Set root password*. The deploy script asks for this password (typing is not shown, that is normal).
+3. On the same page: turn on *SSH on LAN*.
+
+If the deploy stops with `Copy failed (exit code 255)`, run `ssh root@<GX-IP>` and read the message:
+
+- `Connection refused`: *SSH on LAN* is still off;
+- `Connection timed out`: wrong IP, or the computer is in another network (check the IP in *Settings → Ethernet* or *Wi-Fi*);
+- `Permission denied`: wrong root password, set it again (step 2);
+- `REMOTE HOST IDENTIFICATION HAS CHANGED`: another device used to have this IP, or the GX was reinstalled.
+  Run `ssh-keygen -R <GX-IP>` and try again.
+
+After deploying you can turn *SSH on LAN* off and set *Access level* back to *User*: the page keeps working.
+Turn SSH on again only to update the page.
+
+#### Deploy
 
 Windows:
 
@@ -61,10 +83,10 @@ Linux / macOS:
 
 ```bash
 scp victron-monitor.html install-monitor.sh root@<GX-IP>:/tmp/
-ssh root@<GX-IP> 'mkdir -p /data/www/monitor && mv /tmp/victron-monitor.html /data/www/monitor/index.html && mv /tmp/install-monitor.sh /data/www/ && chmod 755 /data/www/install-monitor.sh && /data/www/install-monitor.sh'
+ssh root@<GX-IP> 'mkdir -p /data/www/monitor && { [ ! -f /data/www/monitor/index.html ] || cp -p /data/www/monitor/index.html /data/www/monitor/index.prev.html; } && mv /tmp/victron-monitor.html /data/www/monitor/index.html && mv /tmp/install-monitor.sh /data/www/ && chmod 755 /data/www/install-monitor.sh && /data/www/install-monitor.sh'
 ```
 
-To update, run the same command again.
+To update, run the same command again. The previous page is kept as `/data/www/monitor/index.prev.html`; see [DEPLOY.md](DEPLOY.md) for checks and rollback.
 
 ### URL parameters
 
@@ -132,7 +154,29 @@ This is not a Victron Energy product and is not affiliated with Victron Energy.
 вона відкриватиметься за адресою `http://<IP-GX>/monitor/` з будь-якого пристрою в мережі
 й сама підключатиметься. Оновлення прошивки сторінку не видаляє.
 
-Один раз на GX: *Settings → General → Access level → Superuser*, задайте пароль root і увімкніть *SSH on LAN*.
+#### Увімкнути SSH на GX (один раз)
+
+Сторінка копіюється на GX через SSH, а він за замовчуванням вимкнений. На GX (на його екрані або VRM → Remote Console):
+
+1. *Settings → General → Access level → Superuser*.
+   Якщо *Superuser* немає у списку, виберіть *Access level* і утримуйте кнопку «вправо» приблизно 5 с
+   (у Remote Console в браузері — клавіша → на клавіатурі).
+   У новій прошивці меню може називатися трохи інакше (наприклад, *Settings → General → Access & Security*); пункти ті самі.
+2. На тій самій сторінці: *Set root password*. Скрипт деплою питатиме цей пароль (символи під час введення не видно, це нормально).
+3. На тій самій сторінці: увімкніть *SSH on LAN*.
+
+Якщо деплой зупинився з `Copy failed (exit code 255)`, виконайте `ssh root@<IP-GX>` і прочитайте повідомлення:
+
+- `Connection refused`: *SSH on LAN* досі вимкнено;
+- `Connection timed out`: неправильний IP або комп'ютер в іншій мережі (IP видно в *Settings → Ethernet* чи *Wi-Fi*);
+- `Permission denied`: неправильний пароль root, задайте його знову (крок 2);
+- `REMOTE HOST IDENTIFICATION HAS CHANGED`: раніше цей IP мав інший пристрій або GX перевстановлювали.
+  Виконайте `ssh-keygen -R <IP-GX>` і спробуйте ще раз.
+
+Після деплою *SSH on LAN* можна вимкнути, а *Access level* повернути на *User*: сторінка працюватиме далі.
+Вмикайте SSH знову лише для оновлення сторінки.
+
+#### Деплой
 
 Windows:
 
@@ -144,10 +188,10 @@ Linux / macOS:
 
 ```bash
 scp victron-monitor.html install-monitor.sh root@<IP-GX>:/tmp/
-ssh root@<IP-GX> 'mkdir -p /data/www/monitor && mv /tmp/victron-monitor.html /data/www/monitor/index.html && mv /tmp/install-monitor.sh /data/www/ && chmod 755 /data/www/install-monitor.sh && /data/www/install-monitor.sh'
+ssh root@<IP-GX> 'mkdir -p /data/www/monitor && { [ ! -f /data/www/monitor/index.html ] || cp -p /data/www/monitor/index.html /data/www/monitor/index.prev.html; } && mv /tmp/victron-monitor.html /data/www/monitor/index.html && mv /tmp/install-monitor.sh /data/www/ && chmod 755 /data/www/install-monitor.sh && /data/www/install-monitor.sh'
 ```
 
-Щоб оновити, запустіть ту саму команду ще раз.
+Щоб оновити, запустіть ту саму команду ще раз. Попередня версія сторінки зберігається як `/data/www/monitor/index.prev.html`; перевірки й відкат — у [DEPLOY.md](DEPLOY.md).
 
 ### Параметри адреси
 
