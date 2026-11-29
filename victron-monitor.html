@@ -50,6 +50,8 @@ main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .etaf.dis{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .etaf.fc{opacity:.6}                                 /* the "what if" forecast is dimmed */
 .etacard.chg{border-color:var(--chg)} .etacard.dis{border-color:var(--dis)}
+.modef{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}   /* "Mode", the second row of the battery card */
+#state{white-space:normal;overflow-wrap:anywhere}
 .bar{position:relative;height:12px;border-radius:6px;background:#0b1014;border:1px solid var(--line);overflow:hidden;margin:8px 0 6px}
 #socBar{height:100%;width:0;background:var(--ok);transition:width .6s,background .6s}
 #invBar,#gridBar{height:100%;width:0;background:var(--ok);transition:width .6s,background .6s}
@@ -137,7 +139,7 @@ body.wall .etaf.dis{margin-top:1.2vh;padding-top:1.2vh}
 body.wall #soc>.rate{display:block;margin:0 0 .1em;font-size:.3em}
 body.wall .bar{height:clamp(12px,2.5vh,30px);border-radius:15px}
 body.wall .tiles{grid-template-columns:2fr 1fr}
-body.wall .tiles>:not(.wallkeep),body.wall .chartcard,body.wall .note{display:none}
+body.wall .tiles>:not(.wallkeep),body.wall .chartcard,body.wall .note,body.wall .modef{display:none}
 body.wall .mid{font-size:clamp(26px,4.6vw,80px)}
 body.wall #toast{font-size:clamp(18px,3vw,44px);top:3vh;padding:2vh 3vw}
 @media (orientation:portrait){
@@ -170,6 +172,14 @@ body.wall .layout{display:contents} body.wall #surv{display:none}
 .svc.cur{border:2px solid var(--acc);line-height:18px}
 .legend i.sv-ok{background:rgba(63,185,80,.7)} .legend i.sv-warn{background:rgba(210,153,34,.8)} .legend i.sv-bad{background:rgba(248,81,73,.8)}
 .legend i.sv-off{background:#0b1014 repeating-linear-gradient(135deg,var(--mut) 0 2px,transparent 2px 4px)}
+
+/* ---------- Smart plugs (Tuya, through tuya-bridge): cards in the tiles row ---------- */
+#plugs{display:contents} body.wall #plugs{display:none}   /* the id would beat the wall rule for tiles */
+.plug.on .mid{color:var(--ok)} .plug.off .mid{color:var(--mut)}
+.plug.offl{border-color:var(--warn)} .plug.offl .mid{color:var(--warn);font-size:22px}
+.plugrow{margin-top:8px} .plugrow button{width:100%}
+.plugrow button:disabled{opacity:.6;cursor:default}
+.pmsg.ok{color:var(--ok)} .pmsg.bad{color:var(--bad)} .pmsg:empty{display:none}
 </style>
 </head>
 <body>
@@ -200,6 +210,11 @@ body.wall .layout{display:contents} body.wall #surv{display:none}
       <div class="big" id="soc">—</div>
       <div class="bar"><div id="socBar"></div><div id="resMark" data-it="reserveWord"></div></div>
       <div class="sub" id="socSub"></div>
+      <!-- second row, like "Time to empty" under "Time to full": the system mode -->
+      <div class="modef">
+        <div class="lbl" data-i="modeLbl"></div>
+        <div class="mid" id="state">—</div>
+      </div>
     </div>
     <!-- one card: charge on top (green), discharge below (orange); whatever is happening now is bright,
          the other one is a forecast "if the grid comes back / goes down". On the right, quick buttons for the input and charge current. -->
@@ -236,7 +251,8 @@ body.wall .layout{display:contents} body.wall #surv{display:none}
     <div class="card tile wallkeep" id="tGrid"><div class="lbl" data-i="gridLbl"></div><div class="mid" id="grid">—</div><div class="bar" id="gridBarBox" hidden><div id="gridBar"></div></div><div class="sub" id="gridLoad"></div><div class="sub" id="gridSub"></div></div>
     <div class="card tile wallkeep"><div class="lbl" data-i="loadLbl"></div><div class="mid" id="load">—</div><div class="bar" id="invBarBox" hidden><div id="invBar"></div></div><div class="sub" id="loadSub"></div></div>
     <div class="card tile"><div class="lbl" data-i="batLbl"></div><div class="mid" id="bat">—</div><div class="sub" id="batSub"></div></div>
-    <div class="card tile"><div class="lbl" data-i="modeLbl"></div><div class="mid" id="state" style="font-size:20px;white-space:normal;overflow-wrap:anywhere">—</div><div class="sub" id="stateSub"></div></div>
+    <!-- smart plugs: one card per plug, built by plugRender() from the bridge's /api/status -->
+    <div id="plugs"></div>
   </section>
 
   <section class="card chartcard">
@@ -303,6 +319,14 @@ body.wall .layout{display:contents} body.wall #surv{display:none}
       <div class="f"><label for="fQChgMax" data-i="fQChgMax"></label><input id="fQChgMax" type="number" min="0" max="500" step="1" placeholder="35"></div>
     </div>
     <div class="f"><small data-i="quickHint"></small></div>
+
+    <h3 data-i="plugsTitle"></h3>
+    <div class="f">
+      <label for="fTuya" data-i="fTuya"></label>
+      <input id="fTuya" data-ip="fTuyaPh" autocomplete="off">
+      <small data-i="fTuyaHint"></small>
+    </div>
+    <div class="f"><label for="fTuyaTok" data-i="fTuyaTok"></label><input id="fTuyaTok" type="password" autocomplete="off"><small data-i="fTuyaTokHint"></small></div>
 
     <h3 data-i="wallTitle"></h3>
     <label class="chk"><input type="checkbox" id="fWall"> <span data-i="fWall"></span></label>
@@ -613,6 +637,30 @@ const TR = {
   survOk:       ['✓ Вистачає: мінімум {p} % {at}', '✓ Enough: lowest {p} % {at}'],
   survLow:      ['✗ Не вистачає: до {r} % {at}', '✗ Not enough: down to {r} % {at}'],
   survRates:    ['заряд +{c} %/год · розряд −{d} %/год · пораховано о {t}', 'charge +{c} %/h · discharge −{d} %/h · calculated at {t}'],
+  // smart plugs (Tuya, through tuya-bridge)
+  plugsTitle:   ['Розумні розетки (Tuya)', 'Smart plugs (Tuya)'],
+  fTuya:        ['Адреса моста розеток', 'Plug bridge address'],
+  fTuyaPh:      ['автоматично', 'automatic'],
+  fTuyaHint:    ['Порожньо — шукати міст на тому ж GX, з якого відкрито сторінку (http://<IP GX>:8765); якщо моста немає, картки розеток просто не показуються. «-» — вимкнути. Міст ставиться окремо: deploy-tuya-bridge.ps1.',
+                 'Empty — look for the bridge on the same GX the page comes from (http://<GX IP>:8765); without a bridge the plug cards are just not shown. “-” — off. The bridge is installed separately: deploy-tuya-bridge.ps1.'],
+  fTuyaTok:     ['Токен моста (необов’язково)', 'Bridge token (optional)'],
+  fTuyaTokHint: ['Лише якщо в config.json моста задано "token"', 'Only if "token" is set in the bridge config.json'],
+  plugBridge:   ['Розетки', 'Plugs'],
+  plugDemo:     ['Демо-розетка', 'Demo plug'],
+  plugOn:       ['Увімкнено', 'On'],
+  plugOff:      ['Вимкнено', 'Off'],
+  plugTurnOn:   ['Увімкнути', 'Turn on'],
+  plugTurnOff:  ['Вимкнути', 'Turn off'],
+  plugOffAsk:   ['Вимкнути розетку «{n}»?', 'Turn off the plug “{n}”?'],
+  plugSending:  ['Надсилаю…', 'Sending…'],
+  plugLost:     ['Немає зв’язку', 'No link'],
+  plugOffline:  ['розетка не відповідає: {e}', 'the plug does not answer: {e}'],
+  plugAgo:      ['дані {s} с тому', 'data {s} s old'],
+  plugNoBridge: ['Немає зв’язку з мостом {u}: {e}', 'No connection to the bridge {u}: {e}'],
+  plugTimeout:  ['немає відповіді', 'no answer'],
+  plugUnreach:  ['недоступний', 'unreachable'],
+  plugHttps:    ['Сторінку відкрито по https, а міст працює по http: браузер не пускає до нього. Відкрийте http://<IP GX>/monitor/.',
+                 'The page is open over https and the bridge speaks http: the browser blocks it. Open http://<GX IP>/monitor/.'],
   survHint:     ['Натисніть на годину, щоб позначити відключення світла (за замовчуванням світло є); мишею можна протягнути по кількох годинах. Зі світлом батарея заряджається зі швидкістю «До повного заряду», без світла — розряджається зі швидкістю «До розряду». У клітинці — заряд наприкінці години. Перераховується при кожній зміні графіка й раз на хвилину за свіжими швидкостями.',
                  'Tap an hour to mark a grid outage (by default the grid is on); with a mouse you can drag across several hours. With the grid on the battery charges at the “Time to full” rate, without it it discharges at the “Time to empty” rate. Each cell shows the charge at the end of that hour. Recalculated on every schedule change and once a minute with fresh rates.'],
 };
@@ -643,6 +691,7 @@ function applyLang() {
   document.querySelectorAll('[data-qc]').forEach(b => { b.textContent = dc(b.dataset.qc) + ' ' + t('uA'); });
   $('btnDemo').textContent = cfg.demo ? t('demoExit') : t('demo');
   $('selLang').value = LANGS[LI];
+  plugRender();
 }
 
 /* ---------- Settings ---------- */
@@ -650,7 +699,8 @@ function applyLang() {
 // there the GX IP is set in settings or with the ?host= parameter.
 const DEF = { url: 'ws://venus.local:9001', portal: '', user: '', capAh: '', reserve: '', chgPw: '', gridW: 3500, tau: 60, demo: false,
   wall: false, snd: true, quietNight: true, lowSoc: '', nightFrom: 23, nightTo: 7, nightDim: 30, lang: 'uk',
-  qInMin: 10, qInMax: 16, qChgMin: 20, qChgMax: 35 };   // quick buttons: min and max, the middle one is halfway between
+  qInMin: 10, qInMax: 16, qChgMin: 20, qChgMax: 35,     // quick buttons: min and max, the middle one is halfway between
+  tuyaUrl: '', tuyaTok: '' };                           // plug bridge: '' = same host as the page, port 8765; '-' = off
 function loadCfg() {
   let c = {};
   try { c = JSON.parse(localStorage.getItem('victronMon') || '{}') || {}; } catch (e) {}
@@ -1294,7 +1344,7 @@ function startDemo() {
 }
 
 /* ---------- UI ---------- */
-$('btnDemo').onclick = () => { cfg.demo = !cfg.demo; saveCfg(); start(); };
+$('btnDemo').onclick = () => { cfg.demo = !cfg.demo; saveCfg(); start(); plugStart(); };
 $('btnWall').onclick = () => { cfg.wall = !cfg.wall; saveCfg(); applyWall(); tick(); };
 $('btnFs').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1319,11 +1369,13 @@ $('btnCfg').onclick = () => {
   $('fWall').checked = !!cfg.wall; $('fSnd').checked = !!cfg.snd; $('fQuiet').checked = !!cfg.quietNight;
   $('fLow').value = cfg.lowSoc; $('fNf').value = cfg.nightFrom; $('fNt').value = cfg.nightTo; $('fNd').value = cfg.nightDim;
   $('fQInMin').value = cfg.qInMin; $('fQInMax').value = cfg.qInMax; $('fQChgMin').value = cfg.qChgMin; $('fQChgMax').value = cfg.qChgMax;
+  $('fTuya').value = cfg.tuyaUrl; $('fTuyaTok').value = cfg.tuyaTok;
   $('dlg').showModal();
 };
 $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
-  const connBefore = [cfg.url, cfg.portal, cfg.user, sessionPw].join('\n');
+  const connBefore = [cfg.url, cfg.portal, cfg.user, sessionPw].join('\n'), plugBefore = cfg.tuyaUrl + '\n' + cfg.tuyaTok;
+  cfg.tuyaUrl = $('fTuya').value.trim(); cfg.tuyaTok = $('fTuyaTok').value.trim();
   const hour = id => { const v = $(id).value.trim(); return v === '' ? '' : Math.max(0, Math.min(23, Math.round(+v) || 0)); };
   const qv = (id, def) => { const v = $(id).value.trim(); return v === '' || !isFinite(+v) ? def : +v; };   // empty means default
   Object.assign(cfg, { url: $('fUrl').value.trim() || DEF.url, portal: $('fPortal').value.trim(), user: $('fUser').value.trim(),
@@ -1334,8 +1386,9 @@ $('dlg').addEventListener('close', () => {
   applyQuick(); applyLang();
   sessionPw = $('fPw').value;
   // reconnect only if the connection settings changed
-  if ([cfg.url, cfg.portal, cfg.user, sessionPw].join('\n') !== connBefore) { cfg.demo = false; saveCfg(); start(); }
+  if ([cfg.url, cfg.portal, cfg.user, sessionPw].join('\n') !== connBefore) { const wasDemo = cfg.demo; cfg.demo = false; saveCfg(); start(); if (wasDemo) plugStart(); }
   else saveCfg();
+  if (cfg.tuyaUrl + '\n' + cfg.tuyaTok !== plugBefore) plugStart();
   survDirty = true; applyWall(); tick();
 });
 
@@ -1434,6 +1487,130 @@ function applyQuick() {
   document.querySelectorAll('[data-q]').forEach((b, i) => { b.dataset.q = qi[i]; });
   document.querySelectorAll('[data-qc]').forEach((b, i) => { b.dataset.qc = qc[i]; });
 }
+/* ---------- Smart plugs (Tuya) through tuya-bridge ---------- */
+// The page never talks to a plug itself: a browser cannot speak the Tuya protocol (raw TCP 6668 with AES).
+// tuya-bridge (tuya-bridge/tuya_bridge.py, installed by deploy-tuya-bridge.ps1) polls the plugs and serves
+// GET /api/status and POST /api/set {"id", "on"}. It is a separate process: the GX and these cards do not depend
+// on each other. Address: empty = the host that serves this page, port 8765 (no bridge there = no cards,
+// checked again once a minute); '-' = off; anything else = that URL (errors are then shown in a card).
+const PL = { devs: [], err: '', gen: 0, timer: null, busy: {}, msg: {}, demo: null };
+const plugExplicit = () => (cfg.tuyaUrl || '').trim() !== '';
+function plugBase() {
+  const u = (cfg.tuyaUrl || '').trim();
+  if (u === '-') return null;
+  if (u) return (/^https?:\/\//i.test(u) ? u : 'http://' + u).replace(/\/+$/, '');
+  const L = location;
+  return /^https?:$/.test(L.protocol) && L.hostname ? 'http://' + L.hostname + ':8765' : null;
+}
+async function plugFetch(path, body) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), body ? 12000 : 6000);
+  try {
+    const h = {}, opt = { signal: ac.signal, headers: h, cache: 'no-store' };
+    if (cfg.tuyaTok) h['X-Token'] = cfg.tuyaTok;
+    if (body) { opt.method = 'POST'; h['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const r = await fetch(plugBase() + path, opt);
+    const j = await r.json().catch(() => null);
+    if (!r.ok) { const e = new Error((j && j.error) || 'HTTP ' + r.status); e.data = j; throw e; }
+    return j;
+  } finally { clearTimeout(to); }
+}
+const plugErrText = e => e && e.name === 'AbortError' ? t('plugTimeout') : e instanceof TypeError ? t('plugUnreach') : (e && e.message) || '?';
+const plugName = d => d.id === 'demo' && PL.demo ? t('plugDemo') : (d.name || d.id);
+function plugStart() {
+  clearTimeout(PL.timer); PL.gen++;
+  PL.devs = []; PL.err = ''; PL.busy = {}; PL.msg = {};
+  PL.demo = cfg.demo ? [{ id: 'demo', online: true, on: true, power_w: 85, voltage_v: 229, current_a: 0.37, age: 0 }] : null;
+  if (!PL.demo) plugPoll(PL.gen);
+  plugRender();
+}
+async function plugPoll(gen) {
+  const base = plugBase();
+  if (!base) { plugRender(); return; }
+  if (location.protocol === 'https:' && /^http:/i.test(base)) { PL.err = t('plugHttps'); plugRender(); return; }
+  let next = 5000;
+  try {
+    const j = await plugFetch('/api/status');
+    if (gen !== PL.gen) return;
+    const now = +j.time || Date.now() / 1000;
+    PL.devs = (Array.isArray(j.devices) ? j.devices : []).map(d => Object.assign(d, { age: d.updated ? now - d.updated : null }));
+    PL.err = '';
+  } catch (e) {
+    if (gen !== PL.gen) return;
+    PL.devs = []; PL.err = t('plugNoBridge', { u: base, e: plugErrText(e) });
+    next = plugExplicit() ? 15000 : 60000;
+  }
+  plugRender();
+  PL.timer = setTimeout(() => plugPoll(gen), next);
+}
+async function plugSet(d, on) {
+  if (PL.busy[d.id] || (!on && !confirm(t('plugOffAsk', { n: plugName(d) })))) return;
+  const gen = PL.gen, done = (text, cls) => { PL.msg[d.id] = { text, cls, at: Date.now() }; };
+  PL.busy[d.id] = true; PL.msg[d.id] = { text: t('plugSending'), cls: '' }; plugRender();
+  if (PL.demo) {
+    setTimeout(() => {
+      Object.assign(d, { on, power_w: on ? 85 : 0, current_a: on ? 0.37 : 0 });
+      PL.busy[d.id] = false; done('✓ ' + t(on ? 'plugOn' : 'plugOff'), 'ok'); plugRender();
+    }, 600);
+    return;
+  }
+  const put = x => { if (x && x.id) { const i = PL.devs.findIndex(y => y.id === x.id); if (i >= 0) PL.devs[i] = Object.assign(x, { age: 0 }); } };
+  try {
+    const j = await plugFetch('/api/set', { id: d.id, on });
+    if (gen !== PL.gen) return;
+    put(j.device); done('✓ ' + t(on ? 'plugOn' : 'plugOff'), 'ok');
+  } catch (e) {
+    if (gen !== PL.gen) return;
+    put(e.data && e.data.device); done('✗ ' + plugErrText(e), 'bad');
+  } finally { PL.busy[d.id] = false; if (gen === PL.gen) plugRender(); }
+}
+function plugRender() {
+  const box = $('plugs');
+  const list = PL.demo || PL.devs;
+  // no bridge: nothing in auto mode; with an address set by hand, one card that says what is wrong
+  const items = list.length ? list : PL.err && (plugExplicit() || location.protocol === 'https:') ? [null] : [];
+  const key = items.map(d => d ? d.id : '!').join('\n');
+  if (box.dataset.key !== key) {
+    box.textContent = '';
+    for (const d of items) {
+      const c = document.createElement('div');
+      c.className = 'card tile plug';
+      c.innerHTML = '<div class="lbl"></div><div class="mid">—</div><div class="sub"></div>' +
+        '<div class="plugrow"><button type="button"></button></div><div class="sub pmsg"></div>';
+      box.append(c);
+    }
+    box.dataset.key = key;
+  }
+  items.forEach((d, i) => {
+    const c = box.children[i], [lbl, mid, sub, row, msg] = c.children, btn = row.firstChild;
+    if (!d) {
+      c.className = 'card tile plug offl'; lbl.textContent = '🔌 ' + t('plugBridge');
+      mid.textContent = '—'; sub.textContent = PL.err; row.hidden = true; msg.textContent = '';
+      return;
+    }
+    const on = d.on === true, off = d.on === false;
+    // a plug that does not answer: its last known state may be stale, so it is not shown as the state
+    c.className = 'card tile plug' + (!d.online ? ' offl' : on ? ' on' : off ? ' off' : '');
+    lbl.textContent = '🔌 ' + plugName(d);
+    // like the Load tile: the consumption in large type (green while on, grey while off), the state below;
+    // a plug without metering shows the state in large type instead
+    const n = x => typeof x === 'number' && isFinite(x);
+    const st = on ? t('plugOn') : off ? t('plugOff') : '';
+    mid.textContent = !d.online ? t('plugLost') : n(d.power_w) ? fmtW(d.power_w) : st || '—';
+    sub.textContent = !d.online ? t('plugOffline', { e: d.error || '?' })
+      : [n(d.power_w) ? st : '', n(d.voltage_v) ? Math.round(d.voltage_v) + ' ' + t('uV') : '',
+         n(d.current_a) ? dc(d.current_a.toFixed(2)) + ' ' + t('uA') : '',
+         d.age > 30 ? t('plugAgo', { s: Math.round(d.age) }) : ''].filter(Boolean).join(' · ');
+    row.hidden = false;
+    btn.textContent = on ? t('plugTurnOff') : t('plugTurnOn');
+    btn.disabled = !!PL.busy[d.id] || !d.online || d.on == null;
+    btn.onclick = () => plugSet(d, !on);
+    const m = PL.msg[d.id];
+    if (m && m.at && Date.now() - m.at > 8000) delete PL.msg[d.id];
+    msg.textContent = PL.msg[d.id] ? PL.msg[d.id].text : '';
+    msg.className = 'sub pmsg ' + (PL.msg[d.id] ? PL.msg[d.id].cls : '');
+  });
+}
+
 // language switch: texts change at once, the choice is remembered
 $('selLang').onchange = () => {
   cfg.lang = $('selLang').value; LI = Math.max(0, LANGS.indexOf(cfg.lang)); saveCfg();
@@ -1448,6 +1625,7 @@ applyLang();
 applyWall();
 if (cfg.snd) audio();   // in a kiosk browser with autoplay allowed, sound works right away
 start();
+plugStart();
 setInterval(tick, 1000);
 tick();
 </script>
